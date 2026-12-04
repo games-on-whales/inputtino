@@ -110,7 +110,7 @@ static void test_buttons(SDL_GameController *gc, Joypad &joypad) {
 
 TEST_CASE_METHOD(SDLTestsFixture, "XBOX Joypad", "[SDL]") {
   // Create the controller
-  DeviceDefinition device{.name = "Wolf X-Box One (virtual) pad",
+  DeviceDefinition device{.name = "Microsoft X-Box One pad",
                           .vendor_id = 0x045E,
                           .product_id = 0x02EA,
                           .version = 0x0408,
