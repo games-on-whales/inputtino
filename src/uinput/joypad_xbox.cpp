@@ -1,10 +1,13 @@
 #include "joypad_utils.hpp"
 #include <cstring>
+#include <fcntl.h>
 #include <inputtino/input.hpp>
 #include <inputtino/protected_types.hpp>
 #include <iostream>
 #include <linux/input.h>
+#include <linux/uinput.h>
 #include <optional>
+#include <sys/ioctl.h>
 #include <thread>
 
 namespace inputtino {
@@ -67,13 +70,38 @@ Result<libevdev_uinput_ptr> create_xbox_controller(const DeviceDefinition &devic
   libevdev_enable_event_code(dev, EV_FF, FF_RAMP, nullptr);
   libevdev_enable_event_code(dev, EV_FF, FF_GAIN, nullptr);
 
-  auto err = libevdev_uinput_create_from_device(dev, LIBEVDEV_UINPUT_OPEN_MANAGED, &uidev);
+  int uinput_fd = LIBEVDEV_UINPUT_OPEN_MANAGED;
+  if (!device.device_phys.empty()) {
+    // libevdev does not copy phys to uinput, so set it before UI_DEV_CREATE.
+    uinput_fd = open("/dev/uinput", O_RDWR | O_NONBLOCK | O_CLOEXEC);
+    if (uinput_fd < 0) {
+      const auto error = errno;
+      libevdev_free(dev);
+      return Error(strerror(error));
+    }
+    if (ioctl(uinput_fd, UI_SET_PHYS, device.device_phys.c_str()) < 0) {
+      const auto error = errno;
+      close(uinput_fd);
+      libevdev_free(dev);
+      return Error(strerror(error));
+    }
+  }
+
+  auto err = libevdev_uinput_create_from_device(dev, uinput_fd, &uidev);
   libevdev_free(dev);
   if (err != 0) {
+    if (uinput_fd >= 0) {
+      close(uinput_fd);
+    }
     return Error(strerror(-err));
   }
 
-  return libevdev_uinput_ptr{uidev, ::libevdev_uinput_destroy};
+  return libevdev_uinput_ptr{uidev, [uinput_fd](libevdev_uinput *device) {
+                               libevdev_uinput_destroy(device);
+                               if (uinput_fd >= 0) {
+                                 close(uinput_fd);
+                               }
+                             }};
 }
 
 XboxOneJoypad::XboxOneJoypad() : _state(std::make_shared<XboxOneJoypadState>()) {}
